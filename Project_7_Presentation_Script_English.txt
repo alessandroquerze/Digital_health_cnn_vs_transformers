@@ -1,0 +1,72 @@
+﻿PROJECT 7  |  PRESENTATION SCRIPT
+Classifying skin lesions with CNNs and Vision Transformers
+
+Estimated speaking time: 2 minutes 40 seconds.
+
+────────────────────────────────────────────
+0:00–0:25    SLIDE 1
+Classifying skin lesions
+────────────────────────────────────────────
+
+Hello everyone. In Project 7, we compared CNNs and Vision
+Transformers on seven skin lesion diagnoses. About two thirds of
+our training images show benign moles. How well does a model
+recognize a rare diagnosis when it sees so many examples of one
+common class?
+
+────────────────────────────────────────────
+0:25–1:00    SLIDE 2
+Two ways to read a lesion
+────────────────────────────────────────────
+
+A CNN moves small filters across the image to pick up edges and
+texture. Deeper layers combine those features into larger
+patterns.
+
+A Vision Transformer divides the same image into patches.
+Through self-attention, it can relate a patch on one side of a
+lesion to one on the other. We tested two CNNs and three
+transformers to compare these approaches at different model
+sizes.
+
+────────────────────────────────────────────
+1:00–1:32    SLIDE 3
+One protocol for all five models
+────────────────────────────────────────────
+
+We kept all images of each lesion in the same split. That way, a
+second view of a training lesion could never appear in the test
+set.
+
+Each model started from pretrained weights. We fine-tuned every
+layer for ten epochs and selected the checkpoint with the lowest
+validation loss. We then repeated training with extra weight on
+rare diagnoses.
+
+────────────────────────────────────────────
+1:32–2:05    SLIDE 4
+What accuracy hides
+────────────────────────────────────────────
+
+EfficientNet correctly classified just one more test image than
+DeiT-Small. But if we calculate F1 for each diagnosis and
+average the seven scores equally, DeiT-Small leads by nine and a
+half points.
+
+One rare class shows why that matters. EfficientNet recognized
+only one of the twenty dermatofibroma images in the test set.
+
+────────────────────────────────────────────
+2:05–2:40    SLIDE 5
+We would take DeiT-Small forward
+────────────────────────────────────────────
+
+We would take the unweighted DeiT-Small model forward. The
+larger ViT took more than twice as long to train and scored
+lower. Giving rare classes extra weight improved macro F1 only
+for the two CNNs.
+
+We ran this comparison with one random seed on one dataset.
+Next, we would repeat it with several seeds and test on images
+from another clinic. Let’s open the notebook and look at the
+errors behind these scores.

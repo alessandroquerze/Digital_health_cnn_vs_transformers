@@ -1,0 +1,238 @@
+PROJECT 7 — VIDEO WALKTHROUGH SCRIPT
+Transformers vs. CNNs for Medical
+Image Classification
+
+Estimated duration: 6 minutes.
+
+──────────────────────────────────────
+0:00 – 0:20
+INTRODUCTION
+──────────────────────────────────────
+
+Hello, here is our Project 7 notebook, where
+we investigate how Convolutional
+Neural Networks and Vision
+Transformers perform in medical image
+classification, particularly when
+dealing with rare and potentially
+dangerous diagnoses.
+this experiment will compare five models and
+investigate what results they can provide.
+──────────────────────────────────────
+0:20 – 0:30
+SECTION 1 — Import Libraries
+──────────────────────────────────────
+
+In Section 1, we import the libraries
+needed for dataset preparation, neural
+network training, visualization, and
+performance evaluation.
+
+──────────────────────────────────────
+0:30 – 0:50
+SECTION 2 — Configuration
+──────────────────────────────────────
+
+Section 2 establishes our fair
+comparison protocol. All models share
+the same random seed, image
+resolution, batch size, learning rate,
+and training budget of ten epochs.
+
+Our primary experiment uses unweighted
+training, while class weighting is
+investigated separately.
+
+──────────────────────────────────────
+0:50 – 1:05
+
+
+──────────────────────────────────────
+1:40 – 2:05
+SECTION 4 — Initial Dataset Inspection
+──────────────────────────────────────
+
+Section 4 reveals one of our main
+challenges: severe class imbalance.
+Benign nevi represent approximately
+67% of the training images, while
+dermatofibromas represent only about
+1%.
+
+──────────────────────────────────────
+2:05 – 2:35
+SECTION 5 — Build Models
+──────────────────────────────────────
+
+In Section 5, we use transfer learning
+to adapt pretrained architectures to
+our seven diagnostic classes.
+
+
+
+The architecture size comparison also
+shows substantial differences in model
+complexity.
+
+──────────────────────────────────────
+2:35 – 2:47
+SECTION 6.1 — Define Loss Function and
+Optimizer
+──────────────────────────────────────
+
+Section 6.1 defines Cross-Entropy Loss
+and the Adam optimizer. The optional
+weighted loss increases the penalty
+associated with misclassifying
+minority classes.
+
+──────────────────────────────────────
+2:47 – 3:00
+SECTION 6.2 — Train Loop
+──────────────────────────────────────
+
+The training loop performs forward
+propagation, loss computation,
+backpropagation, and parameter
+updates.
+
+We retain the checkpoint with the
+lowest unweighted validation loss
+rather than simply using the final
+epoch.
+
+──────────────────────────────────────
+3:00 – 3:20
+SECTION 6.3 — Training Pipeline
+──────────────────────────────────────
+
+Section 6.3 shows the training
+behavior of our architectures.
+
+All models exhibit signs of
+overfitting: training accuracy
+continues increasing while validation
+loss starts deteriorating.
+
+The best checkpoints generally occur
+between epochs two and five,
+demonstrating the importance of
+validation-based model selection.
+
+──────────────────────────────────────
+3:20 – 3:40
+SECTION 7.1 — Evaluate Models
+──────────────────────────────────────
+
+In Section 7.1, we evaluate the
+selected checkpoints on the held-out
+test set using four metrics.
+
+Macro F1 is particularly important
+because it gives equal importance to
+every diagnostic class, while AUC-ROC
+measures the ability to discriminate
+between classes using predicted
+probabilities.
+
+──────────────────────────────────────
+3:40 – 4:15
+SECTION 8 — Compare All Experiments
+──────────────────────────────────────
+
+Section 8 reveals that different
+metrics favor different architectures.
+
+EfficientNet-B0 achieves the highest
+accuracy, at 82.38%, but the lowest
+Macro F1, largely because it struggles
+with rare dermatofibromas.
+
+DeiT-Small achieves the best Macro F1,
+at 68.35%, and the highest AUC-ROC, at
+96.2%.
+
+The confusion matrices also reveal
+clinically important errors: ResNet18
+misclassifies approximately one-third
+of melanomas as benign nevi.
+
+Finally, ViT-Base requires
+considerably more computation without
+achieving better results.
+
+──────────────────────────────────────
+4:15 – 4:45
+SECTION 8.1 — Paired Ablation
+──────────────────────────────────────
+
+In Section 8.1, we investigate whether
+inverse-frequency class weighting
+improves classification.
+
+All other experimental conditions
+remain unchanged.
+
+Surprisingly, unweighted training
+performs better in eighteen out of
+twenty model-metric comparisons.
+
+Class weighting improves Macro F1 only
+for the two CNNs. Although it helps
+recover some minority-class diagnoses,
+it also introduces additional
+classification errors.
+
+──────────────────────────────────────
+**SECTION 9.1 — Performance Across Metrics**
+
+Unweighted DeiT-Small achieves the highest Macro
+ F1 and AUC-ROC, while EfficientNet-B0 leads 
+in accuracy and weighted F1. Overall, unweighted
+ training wins eighteen out of twenty test comparisons.
+
+**SECTION 9.2 — Architectural Strengths and Weaknesses**
+
+CNNs efficiently extract local features, while
+ Transformers directly capture global relationships 
+through self-attention. Class weighting improves 
+CNN Macro F1 but reduces it across all three Transformers.
+
+**SECTION 9.3 — Compute, Overfitting and Robustness**
+
+Under our fixed training budget, ViT-Base requires 
+more computation without improving performance.
+ All models show overfitting. Single-seed experiments
+ and differences in pretraining also limit our conclusions.
+
+**SECTION 9.4 — Error Analysis and Clinical Trade-Offs**
+
+Class weighting improves CNN melanoma sensitivity and 
+rare-class recognition, but increases false positives. 
+EfficientNet-B0's melanoma precision drops from 
+approximately 67% to 45%, highlighting an 
+important clinical trade-off.
+
+**SECTION 10 — Reflection Questions**
+
+Future improvements include milder class weighting,
+ multi-seed experiments, probability calibration,
+ threshold optimization, explainability, and external
+ validation.
+
+Federated Learning and continuous drift monitoring
+ could also support future clinical deployment.
+
+High AUC alone does not guarantee clinical reliability.
+
+──────────────────────────────────────
+5:53 – 6:00
+SECTION 11 — Final Deliverables
+──────────────────────────────────────
+
+In conclusion, DeiT-Small is our best
+candidate for further investigation,
+but clinical deployment requires
+additional validation.
+
+Thank you for watching!

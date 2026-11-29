@@ -1,0 +1,805 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Project 7 — Guida al notebook</title><style>body{margin:0;background:#f5f6f8;color:#20252d;font:16px/1.65 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:960px;margin:30px auto;padding:36px 48px;background:white;border:1px solid #dce0e6;border-radius:10px;box-sizing:border-box}h1{font-size:2rem;line-height:1.2}h2{font-size:1.55rem;border-bottom:1px solid #dce0e6;padding-bottom:.35em;margin-top:1.8em}h3{font-size:1.25rem;margin-top:1.6em;color:#174668}h4{font-size:1.05rem;margin-top:1.4em;overflow-wrap:anywhere}a{color:#1764a0}code{font-family:ui-monospace,Consolas,monospace;background:#eff2f5;padding:2px 4px;border-radius:4px;overflow-wrap:anywhere}pre{background:#f1f4f7;padding:15px;border-radius:6px;overflow:auto;line-height:1.5}pre code{padding:0;background:none}table{border-collapse:collapse;width:100%;font-size:.92em;margin:1em 0}th,td{padding:9px 12px;border:1px solid #dce0e6;text-align:left;overflow-wrap:anywhere;vertical-align:top}th{background:#eaf0f5}tr:nth-child(even){background:#fafbfd}hr{border:0;border-top:1px solid #dce0e6;margin:2em 0}li{margin:.3em 0}@media(max-width:650px){main{margin:0;padding:20px 14px;border:0;border-radius:0}h1{font-size:1.7rem}h2{font-size:1.35rem}th,td{padding:6px;font-size:.88em}table{font-size:.85em;display:block;overflow-x:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere}}@media print{body{background:white}main{margin:0;border:0;padding:0;max-width:none}h2,h3,h4{break-after:avoid}tr{break-inside:avoid}}</style></head><body><main><h1>Project 7 — Transformers vs. CNNs</h1>
+<h2>Guida alla lettura e al funzionamento del notebook</h2>
+<p>Notebook di riferimento: <code>cnnvit_video.ipynb</code> (v3, con le visualizzazioni recuperate).</p>
+<p>Questa guida segue l'ordine delle sezioni originali. I titoli e i nomi delle funzioni restano in inglese, così da poterli ritrovare immediatamente nel codice. Le spiegazioni sono in italiano. Sono descritti tutti i metodi e le funzioni definiti nel notebook, oltre alle principali chiamate di libreria e alle celle che eseguono direttamente operazioni senza definire funzioni.</p>
+<h2>Indice</h2>
+<ul>
+<li><a href="#s1">1. Import libraries</a></li>
+<li><a href="#s2">2. Configuration</a></li>
+<li><a href="#s3">3. Load the dataset</a> — <a href="#s31">3.1</a>, <a href="#ham">Preparazione HAM10000</a>, <a href="#s32">3.2</a>, <a href="#s33">3.3</a></li>
+<li><a href="#s4">4. Initial dataset inspection</a></li>
+<li><a href="#s5">5. Build Models</a></li>
+<li><a href="#s6">6. Train and Test model</a> — <a href="#s61">6.1</a>, <a href="#s62">6.2</a>, <a href="#s63">6.3</a></li>
+<li><a href="#s7">7. Evaluation and Comparison</a> — <a href="#s71">7.1</a></li>
+<li><a href="#s8">8. Compare all experiments</a> — <a href="#s81">8.1</a></li>
+<li><a href="#s9">9. Discussion</a> — <a href="#s91">9.1</a>, <a href="#s92">9.2</a>, <a href="#s93">9.3</a>, <a href="#s94">9.4</a></li>
+<li><a href="#s10">10. Reflection questions</a></li>
+<li><a href="#s11">11. Final deliverables</a></li>
+<li><a href="#functions">Mappa delle funzioni</a></li>
+</ul>
+<h3>Obiettivo del progetto</h3>
+<p>Confrontare due CNN e tre Vision Transformer nella classificazione di immagini dermoscopiche HAM10000, valutando non solo l'accuracy, ma anche la capacità di riconoscere le classi meno frequenti. L'esperimento principale usa una loss <strong>unweighted</strong>; l'esperimento secondario studia l'effetto della pesatura inversa delle classi.</p>
+<p><strong>Flusso dei dati:</strong></p>
+<pre><code class="language-text">HAM10000 + metadata
+  -&gt; split per lesion_id
+  -&gt; ImageFolder + transforms
+  -&gt; DataLoader
+  -&gt; CNN / Transformer
+  -&gt; training + validation
+  -&gt; best checkpoint
+  -&gt; inference sul test
+  -&gt; metriche e grafici
+  -&gt; confronto con weighted ablation
+</code></pre>
+<p>I grafici sono già salvati nel notebook video; non occorre riaddestrare i modelli per consultarli. La guida descrive il codice, non una nuova esecuzione sperimentale.</p>
+<hr />
+<p><a id="s1"></a></p>
+<h2>1. Import libraries</h2>
+<p><strong>Scopo:</strong> importare le dipendenze necessarie alle diverse fasi della pipeline.</p>
+<table>
+<thead>
+<tr>
+  <th>Libreria / oggetto</th>
+  <th>Funzione nel progetto</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>os</code>, <code>Path</code></td>
+  <td>Variabili d'ambiente, directory, percorsi dei file e checkpoint.</td>
+</tr>
+<tr>
+  <td><code>random</code>, <code>numpy</code></td>
+  <td>Seed, campionamento riproducibile, operazioni su array.</td>
+</tr>
+<tr>
+  <td><code>pandas</code></td>
+  <td>Metadata, conteggi, tabelle delle metriche e CSV.</td>
+</tr>
+<tr>
+  <td><code>collections.Counter</code></td>
+  <td>Conteggio delle etichette.</td>
+</tr>
+<tr>
+  <td><code>time.perf_counter()</code></td>
+  <td>Misurazione del tempo di ogni epoca.</td>
+</tr>
+<tr>
+  <td><code>matplotlib.pyplot</code></td>
+  <td>Grafici, immagini e annotazioni.</td>
+</tr>
+<tr>
+  <td><code>torch</code>, <code>torch.nn</code></td>
+  <td>Tensori, reti neurali, loss e addestramento.</td>
+</tr>
+<tr>
+  <td><code>DataLoader</code></td>
+  <td>Caricamento dei campioni in batch.</td>
+</tr>
+<tr>
+  <td><code>torchvision.datasets</code>, <code>transforms</code>, <code>models</code></td>
+  <td>Lettura delle immagini, preprocessing e CNN pretrained.</td>
+</tr>
+<tr>
+  <td><code>timm</code></td>
+  <td>Creazione dei Transformer pretrained.</td>
+</tr>
+<tr>
+  <td><code>sklearn.metrics</code></td>
+  <td>Accuracy, F1, AUC, confusion matrix e report.</td>
+</tr>
+<tr>
+  <td><code>IPython.display</code></td>
+  <td>Rendering delle tabelle nel notebook.</td>
+</tr>
+</tbody>
+</table>
+<p><code>try/except ImportError</code> intercetta l'assenza di <code>timm</code> e suggerisce come installarlo. Alcuni import (es. <code>copy</code>, <code>PIL.Image</code>) non sono utilizzati direttamente nelle celle eseguibili; <code>train_test_split</code>, inizialmente importato nello scaffold, è invece effettivamente usato nella successiva preparazione di HAM10000.</p>
+<hr />
+<p><a id="s2"></a></p>
+<h2>2. Configuration</h2>
+<p><strong>Scopo:</strong> impostare un protocollo condiviso tra le architetture.</p>
+<table>
+<thead>
+<tr>
+  <th>Parametro</th>
+  <th>Valore</th>
+  <th>Significato</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>RANDOM_STATE</code></td>
+  <td>42</td>
+  <td>Seed delle operazioni casuali.</td>
+</tr>
+<tr>
+  <td><code>DEVICE</code></td>
+  <td>CUDA oppure CPU</td>
+  <td>Dispositivo di calcolo.</td>
+</tr>
+<tr>
+  <td><code>IMG_SIZE</code></td>
+  <td>224</td>
+  <td>Altezza e larghezza delle immagini.</td>
+</tr>
+<tr>
+  <td><code>BATCH_SIZE</code></td>
+  <td>16</td>
+  <td>Immagini per batch.</td>
+</tr>
+<tr>
+  <td><code>EPOCHS</code></td>
+  <td>10</td>
+  <td>Numero di passaggi sul training set.</td>
+</tr>
+<tr>
+  <td><code>LR</code></td>
+  <td>0.0001</td>
+  <td>Learning rate di Adam.</td>
+</tr>
+<tr>
+  <td><code>PRETRAINED</code></td>
+  <td><code>True</code></td>
+  <td>Inizializzazione con pesi pretrained.</td>
+</tr>
+<tr>
+  <td><code>RUN_EXTENDED_EXPERIMENTS</code></td>
+  <td><code>True</code></td>
+  <td>Aggiunge EfficientNet-B0 e DeiT-Small ai due modelli base.</td>
+</tr>
+<tr>
+  <td><code>CLASS_WEIGHTING</code></td>
+  <td><code>&quot;none&quot;</code></td>
+  <td>Loss principale senza pesi di classe.</td>
+</tr>
+<tr>
+  <td><code>EARLY_STOPPING_PATIENCE</code></td>
+  <td><code>None</code></td>
+  <td>Early stopping disattivato.</td>
+</tr>
+<tr>
+  <td><code>NUM_WORKERS</code></td>
+  <td>0</td>
+  <td>Caricamento dati nel processo principale.</td>
+</tr>
+</tbody>
+</table>
+<h3>Chiamate principali</h3>
+<ul>
+<li><code>random.seed()</code>, <code>np.random.seed()</code>, <code>torch.manual_seed()</code> e <code>torch.cuda.manual_seed_all()</code> inizializzano i generatori casuali.</li>
+<li><code>torch.cuda.is_available()</code> verifica la disponibilità di CUDA.</li>
+<li><code>torch.backends.cudnn.deterministic = True</code> e <code>benchmark = False</code> favoriscono la riproducibilità, senza garantire risultati identici su ogni hardware/software.</li>
+<li><code>os.environ.get()</code> legge un percorso configurabile; <code>Path.mkdir()</code> crea <code>project7_outputs/</code> per checkpoint e CSV.</li>
+</ul>
+<p>La cella HAM10000 successiva imposta comunque <code>DATA_DIR</code> a <code>/content/data</code>: questa parte è specificamente orientata a Colab.</p>
+<hr />
+<p><a id="s3"></a></p>
+<h2>3. Load the dataset</h2>
+<p>Il dataset HAM10000 comprende 10.015 immagini, sette classi e fotografie multiple di alcune lesioni. Nel run documentato: 7.002 immagini di training, 1.532 di validation e 1.481 di test.</p>
+<table>
+<thead>
+<tr>
+  <th>Classe</th>
+  <th>Diagnosi</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>akiec</code></td>
+  <td>Actinic keratoses / intraepithelial carcinoma</td>
+</tr>
+<tr>
+  <td><code>bcc</code></td>
+  <td>Basal cell carcinoma</td>
+</tr>
+<tr>
+  <td><code>bkl</code></td>
+  <td>Benign keratosis-like lesions</td>
+</tr>
+<tr>
+  <td><code>df</code></td>
+  <td>Dermatofibroma</td>
+</tr>
+<tr>
+  <td><code>mel</code></td>
+  <td>Melanoma</td>
+</tr>
+<tr>
+  <td><code>nv</code></td>
+  <td>Melanocytic nevi</td>
+</tr>
+<tr>
+  <td><code>vasc</code></td>
+  <td>Vascular lesions</td>
+</tr>
+</tbody>
+</table>
+<p><a id="s31"></a></p>
+<h3>3.1. Generate transformations</h3>
+<p><strong>Scopo:</strong> rendere le immagini compatibili con i modelli pretrained e introdurre una lieve data augmentation solo durante il training.</p>
+<table>
+<thead>
+<tr>
+  <th>Funzione</th>
+  <th>Effetto</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>transforms.Compose([...])</code></td>
+  <td>Applica le trasformazioni nell'ordine indicato.</td>
+</tr>
+<tr>
+  <td><code>Resize((224, 224))</code></td>
+  <td>Uniforma le dimensioni spaziali.</td>
+</tr>
+<tr>
+  <td><code>RandomHorizontalFlip(p=0.5)</code></td>
+  <td>Riflette orizzontalmente il campione con probabilità 50%.</td>
+</tr>
+<tr>
+  <td><code>RandomRotation(degrees=15)</code></td>
+  <td>Rotazione casuale tra −15° e +15°.</td>
+</tr>
+<tr>
+  <td><code>ToTensor()</code></td>
+  <td>Converte le immagini RGB in tensori C × H × W con intensità in [0, 1].</td>
+</tr>
+<tr>
+  <td><code>Normalize(mean, std)</code></td>
+  <td>Applica <code>(pixel - mean) / std</code> separatamente a ogni canale.</td>
+</tr>
+</tbody>
+</table>
+<p><code>train_transform</code> comprende tutte le trasformazioni; <code>val_transform</code>, usata anche per il test, esclude flip e rotazione. Le statistiche sono <code>IMAGENET_MEAN = (0.485, 0.456, 0.406)</code> e <code>IMAGENET_STD = (0.229, 0.224, 0.225)</code>.</p>
+<h4><code>undo_normalization(tensor)</code></h4>
+<p><strong>Input:</strong> tensore RGB normalizzato di forma 3 × H × W.</p>
+<p><strong>Operazioni:</strong> crea mean e std come tensori 3 × 1 × 1 (<code>view</code>), trasferisce l'immagine su CPU, applica <code>tensor * std + mean</code> e limita i valori a [0, 1] con <code>clamp</code>.</p>
+<p><strong>Output:</strong> immagine de-normalizzata, utilizzata esclusivamente per la visualizzazione nelle sezioni 3.3 e 8.1. Non modifica l'input della rete.</p>
+<p><a id="ham"></a></p>
+<h3>Cella HAM10000 — Complete dataset import and preparation for Colab</h3>
+<p>Si trova tra 3.1 e 3.2. Non definisce funzioni proprie, ma esegue la preparazione del dataset.</p>
+<ol>
+<li>Controlla se <code>ham10000_split_manifest.csv</code> esiste. Se esiste, <code>pd.read_csv()</code> recupera lo split già preparato e verifica che i file attesi siano presenti.</li>
+<li>Altrimenti, installa <code>kagglehub</code> se necessario (<code>find_spec</code>, <code>subprocess.check_call</code>) e usa <code>kagglehub.dataset_download()</code> per ottenere HAM10000.</li>
+<li>Cerca <code>HAM10000_metadata.csv</code> con <code>Path.rglob()</code>. Verifica colonne obbligatorie (<code>image_id</code>, <code>lesion_id</code>, <code>dx</code>), valori mancanti, ID duplicati e diagnosi conflittuali per la stessa lesione.</li>
+<li><code>groupby()</code>, <code>nunique()</code> e <code>drop_duplicates('lesion_id')</code> costruiscono un insieme di lesioni uniche. <code>train_test_split(..., stratify=...)</code> lo divide al 70/30, poi divide il 30% in due parti uguali. Queste percentuali si riferiscono alle lesioni, non esattamente al numero di immagini.</li>
+<li><code>map(lesion_split)</code> assegna ogni immagine alla partizione della sua lesione. <code>rglob()</code> individua i JPEG e ignora copie duplicate dello stesso identificativo.</li>
+<li><code>os.link()</code> crea hard link nella struttura <code>train/val/test/&lt;classe&gt;/</code>; se non è possibile, <code>shutil.copy2()</code> copia i file. <code>to_csv()</code> salva il manifest.</li>
+<li><code>set.isdisjoint()</code> verifica che nessuna lesione compaia in due split. Il messaggio <code>Lesion-level split integrity: PASSED</code> conferma questo specifico controllo.</li>
+<li><code>pd.crosstab()</code> calcola conteggi per diagnosi e split; <code>div()</code> ricava le percentuali e <code>.plot(kind='bar')</code> produce due grafici.</li>
+</ol>
+<p><strong>Perché lo split per lesione è importante:</strong> due fotografie della stessa lesione non devono trovarsi una nel training e l'altra nel test. Il controllo non dimostra che non esistano altre forme di leakage, ad esempio a livello di paziente.</p>
+<p><a id="s32"></a></p>
+<h3>3.2. Load dataset from folder</h3>
+<p><strong>Scopo:</strong> trasformare le directory in oggetti utilizzabili da PyTorch.</p>
+<ul>
+<li><code>datasets.ImageFolder(root, transform)</code> associa a ogni immagine l'indice della sua cartella di classe, applicando il preprocessing quando il campione viene letto.</li>
+<li><code>train_dataset</code> usa augmentation; <code>val_dataset</code>, <code>test_dataset</code> e <code>visual_train_dataset</code> usano preprocessing deterministico.</li>
+<li><code>class_to_idx</code> è confrontato tra gli split per verificare che gli indici delle diagnosi siano identici.</li>
+<li><code>torch.Generator().manual_seed()</code> inizializza il generatore usato dallo shuffle del training loader.</li>
+<li><code>DataLoader(..., batch_size=16)</code> produce coppie <code>(inputs, labels)</code> in batch. Il training usa <code>shuffle=True</code>; validation e test usano <code>False</code>.</li>
+<li><code>pin_memory=True</code> quando CUDA è disponibile prepara memoria host page-locked per i trasferimenti verso GPU.</li>
+</ul>
+<p><strong>Output:</strong> <code>train_loader</code>, <code>val_loader</code>, <code>test_loader</code>, <code>NUM_CLASSES</code>. Un test mancante viene rappresentato da <code>None</code> e la valutazione successiva è etichettata Validation.</p>
+<p><a id="s33"></a></p>
+<h3>3.3. Visualize samples</h3>
+<h4><code>show_samples(dataset, n=5, seed=RANDOM_STATE)</code></h4>
+<p><strong>Input:</strong> dataset, numero massimo di immagini e seed.</p>
+<ol>
+<li><code>np.random.default_rng(seed)</code> crea un generatore locale.</li>
+<li><code>rng.choice(..., replace=False)</code> estrae indici distinti.</li>
+<li><code>plt.subplots()</code> crea i pannelli; <code>np.atleast_1d()</code> consente di gestire anche un solo pannello.</li>
+<li><code>dataset[idx]</code> recupera immagine e label.</li>
+<li><code>undo_normalization(img).permute(1, 2, 0)</code> riporta l'immagine in formato H × W × C per <code>imshow()</code>.</li>
+<li><code>set_title()</code> mostra la diagnosi; <code>axis('off')</code> nasconde gli assi.</li>
+</ol>
+<p><strong>Output:</strong> una figura di cinque immagini (se disponibili); nessun valore restituito. La chiamata usa <code>visual_train_dataset</code> per evitare rotazioni casuali durante l'ispezione.</p>
+<hr />
+<p><a id="s4"></a></p>
+<h2>4. Initial dataset inspection</h2>
+<p><strong>Scopo:</strong> misurare lo sbilanciamento delle classi e preparare un possibile intervento sulla loss.</p>
+<ul>
+<li><code>Counter(train_dataset.targets)</code> conta i campioni di ogni classe. Viene controllato che tutte le classi abbiano esempi di training.</li>
+<li><code>pd.DataFrame()</code> costruisce <code>count_table</code> e <code>percentage_table</code> con frequenze assolute e relative per split.</li>
+<li><code>max()</code> e <code>min()</code> calcolano <code>imbalance_ratio</code>, pari a 61,57:1 nel run documentato.</li>
+<li><code>max(class_counts, key=class_counts.get)</code> individua la classe maggioritaria (<code>nv</code>). La baseline predice sempre <code>nv</code> e raggiunge il 67,49% di accuracy sulla validation, senza riconoscere i melanomi.</li>
+<li><code>np.array()</code> costruisce il vettore delle frequenze da cui si ricavano i pesi candidati.</li>
+</ul>
+<h3>Inverse-frequency class weighting</h3>
+<pre><code class="language-text">w_c = N / (K * n_c)
+N = numero totale di immagini di training
+K = numero di classi
+n_c = numero di immagini della classe c
+</code></pre>
+<p>Le classi rare ricevono pesi maggiori. Nel run, <code>nv</code> ha 4.679 campioni e <code>df</code> 76; i pesi vanno da circa 0,2138 a 13,1617. La cella <strong>calcola</strong> <code>candidate_class_weights</code>, ma non attiva la pesatura: lo decide <code>CLASS_WEIGHTING</code> in 6.1.</p>
+<h3>Grafici</h3>
+<ol>
+<li>Training examples per class: numerosità assoluta.</li>
+<li>Class proportions: confronto delle proporzioni train/validation/test.</li>
+<li>Candidate inverse-frequency loss weights: forza della pesatura rispetto al riferimento 1.</li>
+</ol>
+<p>La soglia 3:1 usata nel messaggio interpretativo è un'euristica, non una soglia statistica validata.</p>
+<hr />
+<p><a id="s5"></a></p>
+<h2>5. Build Models</h2>
+<p><strong>Scopo:</strong> costruire i modelli di classificazione con transfer learning.</p>
+<h3><code>class CNNModel(nn.Module)</code></h3>
+<h4><code>CNNModel.__init__(self, num_classes, architecture=&quot;resnet18&quot;)</code></h4>
+<p>Inizializza il modulo PyTorch con <code>super().__init__()</code>. Seleziona una delle due architetture supportate:</p>
+<ul>
+<li><code>models.resnet18(weights=...)</code>: carica ResNet18; legge <code>fc.in_features</code> e sostituisce <code>fc</code> con <code>nn.Linear(num_ftrs, num_classes)</code>.</li>
+<li><code>models.efficientnet_b0(weights=...)</code>: carica EfficientNet-B0; sostituisce <code>classifier[1]</code> con una nuova <code>nn.Linear</code>.</li>
+</ul>
+<p>Se <code>PRETRAINED=True</code> utilizza i pesi <code>DEFAULT</code>; altrimenti passa <code>None</code>. Un nome non supportato genera <code>ValueError</code>.</p>
+<h4><code>CNNModel.forward(self, x)</code></h4>
+<p>Esegue <code>self.backbone(x)</code>. Riceve immagini in un batch di forma B × 3 × 224 × 224 e restituisce logits B × 7 nel progetto. Le convoluzioni estraggono caratteristiche spaziali; la testa lineare assegna un punteggio a ogni diagnosi.</p>
+<h3><code>class TransformerModel(nn.Module)</code></h3>
+<h4><code>TransformerModel.__init__(self, num_classes, architecture=&quot;deit_tiny_patch16_224&quot;)</code></h4>
+<p>Usa <code>timm.create_model(architecture, pretrained=PRETRAINED, num_classes=num_classes)</code> per ottenere DeiT-Tiny o DeiT-Small e adattare la testa di classificazione alle sette classi.</p>
+<h4><code>TransformerModel.forward(self, x)</code></h4>
+<p>Esegue <code>self.model(x)</code> e restituisce logits B × 7. Nel backbone, le immagini sono divise in patch 16 × 16, elaborate come token tramite self-attention e MLP. Una griglia 224 × 224 contiene 196 patch; patch e batch sono concetti diversi.</p>
+<h3>Istanziazione e dimensioni</h3>
+<p><code>experiment_models</code> contiene ResNet18 e DeiT-Tiny, più EfficientNet-B0 e DeiT-Small se l'opzione extended è attiva. ViT-Base/16 viene creato separatamente nella sezione 6.3.</p>
+<p><code>model.parameters()</code> itera sui parametri e <code>p.numel()</code> conta gli scalari in ogni tensore. La somma divisa per un milione fornisce <code>parameter_counts</code>.</p>
+<table>
+<thead>
+<tr>
+  <th>Modello</th>
+  <th>Famiglia</th>
+  <th style="text-align:right">Parametri (M), run documentato</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>ResNet18</td>
+  <td>CNN</td>
+  <td style="text-align:right">11,18</td>
+</tr>
+<tr>
+  <td>EfficientNet-B0</td>
+  <td>CNN</td>
+  <td style="text-align:right">4,02</td>
+</tr>
+<tr>
+  <td>DeiT-Tiny</td>
+  <td>Transformer</td>
+  <td style="text-align:right">5,53</td>
+</tr>
+<tr>
+  <td>DeiT-Small</td>
+  <td>Transformer</td>
+  <td style="text-align:right">21,67</td>
+</tr>
+<tr>
+  <td>ViT-Base/16</td>
+  <td>Transformer</td>
+  <td style="text-align:right">85,80</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Grafico Architecture size:</strong> quello di sezione 5 riguarda i quattro modelli iniziali. Il quinto viene aggiunto alla tabella dopo il suo training. Il conteggio include tutti i parametri, non solo quelli trainable; in questo progetto il backbone non viene congelato.</p>
+<hr />
+<p><a id="s6"></a></p>
+<h2>6. Train and Test model</h2>
+<p><a id="s61"></a></p>
+<h3>6.1. Define Loss Function and Optimizer</h3>
+<h4><code>nn.CrossEntropyLoss()</code></h4>
+<p>Riceve i logits grezzi e gli indici interi delle classi. Internamente combina log-softmax e negative log-likelihood. Non bisogna applicare softmax prima di questa loss.</p>
+<pre><code class="language-text">Unweighted, singolo campione:
+L = -log(p_classe_corretta)
+</code></pre>
+<p>Se <code>CLASS_WEIGHTING == &quot;inverse_frequency&quot;</code>, <code>torch.tensor(candidate_class_weights, ...)</code> crea i pesi sul dispositivo selezionato e <code>nn.CrossEntropyLoss(weight=loss_weights)</code> dà maggiore importanza alle classi rare. Con la riduzione media predefinita, la loss pesata di un batch è normalizzata dalla somma dei pesi delle sue etichette.</p>
+<p><code>validation_criterion</code> resta sempre non pesata, anche nell'ablazione weighted, per selezionare i checkpoint con lo stesso criterio.</p>
+<h4><code>torch.optim.Adam(model.parameters(), lr=LR)</code></h4>
+<p>Crea l'ottimizzatore che aggiorna i parametri sfruttando stime dei primi e secondi momenti del gradiente. Il learning rate è 1e-4. Ogni modello possiede il proprio ottimizzatore nel dizionario <code>experiment_optimizers</code>.</p>
+<p><a id="s62"></a></p>
+<h3>6.2. Train Loop</h3>
+<h4><code>predict_loader(model, data_loader)</code></h4>
+<p><strong>Scopo:</strong> eseguire inferenza su un intero split senza aggiornare i parametri.</p>
+<table>
+<thead>
+<tr>
+  <th>Passaggio</th>
+  <th>Funzione e risultato</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1</td>
+  <td><code>model.eval()</code> imposta dropout e batch normalization in modalità valutazione.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>torch.inference_mode()</code> disabilita il tracking dei gradienti.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>inputs.to(DEVICE)</code> trasferisce le immagini sul dispositivo; <code>model(inputs)</code> produce logits.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>torch.softmax(logits, dim=1)</code> converte i logits in distribuzioni di probabilità.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>argmax(dim=1)</code> sceglie la classe di probabilità massima.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>.cpu().numpy()</code> trasferisce predizioni e probabilità su CPU e le converte in NumPy.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>np.concatenate(..., axis=0)</code> unisce le probabilità di tutti i batch.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Return:</strong> <code>(true_labels, predictions, probabilities)</code> come array di forme N, N e N × 7. Le probabilità sono necessarie per ROC/AUC, non solo per la classe predetta.</p>
+<h4><code>train_model(model, train_loader, val_loader, criterion, optimizer, num_epochs=EPOCHS, model_name=&quot;Model&quot;)</code></h4>
+<p><strong>Scopo:</strong> addestrare una rete, selezionare il checkpoint con validation loss minima e restituire quel modello.</p>
+<p><strong>Parametri:</strong> <code>model</code> è la rete; <code>train_loader</code> e <code>val_loader</code> forniscono i batch; <code>criterion</code> è la loss di training; <code>optimizer</code> aggiorna i pesi; <code>num_epochs</code> e <code>model_name</code> definiscono budget e identificativo.</p>
+<h5>A. Inizializzazione</h5>
+<p><code>model.to(DEVICE)</code> trasferisce la rete; <code>history</code> registra loss, accuracy e tempi. <code>best_val_loss</code> parte da infinito. Il nome del modello viene sanificato e utilizzato per il percorso <code>project7_outputs/best_&lt;nome&gt;.pt</code>.</p>
+<h5>B. Training, per ogni batch</h5>
+<pre><code class="language-python">optimizer.zero_grad(set_to_none=True)
+logits = model(inputs)
+loss = criterion(logits, labels)
+loss.backward()
+optimizer.step()
+</code></pre>
+<ul>
+<li><code>model.train()</code> attiva i comportamenti di training.</li>
+<li><code>zero_grad()</code> azzera i gradienti precedenti; PyTorch normalmente li accumula.</li>
+<li><code>model(inputs)</code> esegue il forward pass.</li>
+<li><code>criterion()</code> misura l'errore.</li>
+<li><code>backward()</code> calcola i gradienti dei parametri tramite backpropagation.</li>
+<li><code>step()</code> aggiorna i parametri con Adam.</li>
+<li><code>logits.argmax()</code>, confronti e <code>sum().item()</code> contano le predizioni corrette.</li>
+</ul>
+<p>Il codice accumula <code>loss.item() * labels.size(0)</code> e divide per il numero di campioni, per tenere conto dell'ultimo batch eventualmente più piccolo. Con loss non pesata equivale alla media per campione; con loss pesata, è una media per campione delle loss già normalizzate per batch, non la riduzione pesata esatta sull'intera epoca.</p>
+<h5>C. Validation, dopo ogni epoca</h5>
+<p><code>model.eval()</code> e <code>torch.no_grad()</code> evitano aggiornamenti e gradienti. La rete viene valutata con <code>validation_criterion</code>, sempre unweighted. Vengono calcolate validation loss e accuracy; <code>history[...].append()</code> registra le metriche e <code>time.perf_counter()</code> misura il tempo trascorso per training più validation dell'epoca.</p>
+<h5>D. Checkpoint e early stopping</h5>
+<p>Se <code>val_loss &lt; best_val_loss - 1e-8</code>, <code>torch.save(model.state_dict(), checkpoint_path)</code> salva i pesi correnti. Il contatore di pazienza viene azzerato; se non migliora, incrementato. L'early stopping è implementato ma disattivato dalla configurazione (<code>None</code>): il run usa dieci epoche.</p>
+<h5>E. Ripristino del modello migliore</h5>
+<p><code>torch.load(..., map_location=DEVICE, weights_only=True)</code> legge i pesi salvati; <code>model.load_state_dict()</code> li ripristina. <code>predict_loader()</code> ricalcola le predizioni di validation del checkpoint selezionato, anziché utilizzare quelle dell'ultima epoca.</p>
+<p><strong>Return:</strong> <code>(model, history, y_pred.tolist(), y_true.tolist())</code>. Attenzione: il suo ordine predizioni/etichette è inverso rispetto ai primi due valori di <code>predict_loader()</code>.</p>
+<p>Il test non entra nel training né nella selezione del checkpoint.</p>
+<p><a id="s63"></a></p>
+<h3>6.3. Training pipeline</h3>
+<p>Il ciclo <code>for model_name, model in experiment_models.items()</code> invoca <code>train_model()</code> per i quattro modelli iniziali, mantenendo il protocollo comune. Salva:</p>
+<table>
+<thead>
+<tr>
+  <th>Dizionario</th>
+  <th>Contenuto</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>trained_models</code></td>
+  <td>Modelli con i migliori checkpoint ripristinati.</td>
+</tr>
+<tr>
+  <td><code>histories</code></td>
+  <td>Loss, accuracy, best epoch e tempi di ciascun modello.</td>
+</tr>
+<tr>
+  <td><code>validation_cache</code></td>
+  <td>Predizioni e label di validation.</td>
+</tr>
+</tbody>
+</table>
+<p>Le variabili <code>cnn_model_trained</code> e <code>transformer_model_trained</code> sono riferimenti ai due modelli base, usati anche nella visualizzazione finale.</p>
+<h4>Learning curves</h4>
+<ul>
+<li><code>ax.plot()</code> traccia validation loss per epoca: il minimo determina il checkpoint.</li>
+<li>Training vs validation accuracy: linee continue e tratteggiate mostrano il divario tra prestazioni di training e validation.</li>
+<li><code>pd.DataFrame()</code> costruisce <code>training_summary</code> con best epoch, best validation loss, minuti e parametri.</li>
+</ul>
+<p>Un aumento dell'accuracy di training accompagnato da validation loss crescente è un segnale di overfitting. Nel run unweighted i minimi di validation loss sono tra le epoche 2 e 5.</p>
+<h4>Cella aggiuntiva — ViT-Base/16</h4>
+<ul>
+<li><code>if vit_model_name not in trained_models</code> evita di riaddestrarlo se è già presente nel runtime.</li>
+<li><code>reversed(list(cnn_model_trained.modules()))</code> e <code>next(...)</code> cercano l'ultimo livello lineare della CNN e ne leggono <code>out_features</code> per ricavare il numero di classi.</li>
+<li><code>timm.create_model(&quot;vit_base_patch16_224.augreg_in21k_ft_in1k&quot;, ...)</code> crea ViT-Base/16, con pretraining ImageNet-21K e fine-tuning ImageNet-1K.</li>
+<li><code>type(reference_optimizer)(..., **reference_optimizer.defaults)</code> crea un nuovo ottimizzatore dello stesso tipo e con le stesse impostazioni di DeiT-Tiny.</li>
+<li><code>train_model()</code> esegue il protocollo comune, quindi il codice aggiorna i dizionari e crea la figura di validation loss e la tabella per tutti e cinque i modelli.</li>
+</ul>
+<p>Il pretraining di ViT-Base è differente da quello degli altri modelli: è un limite nell'attribuire le differenze alla sola architettura.</p>
+<hr />
+<p><a id="s7"></a></p>
+<h2>7. Evaluation and Comparison</h2>
+<p><a id="s71"></a></p>
+<h3>7.1. Evaluate models</h3>
+<h4><code>calculate_metrics(model_name, split_name, y_true, y_pred, y_proba)</code></h4>
+<p><strong>Input:</strong> identificativi del modello e split, etichette vere, etichette predette e matrice delle probabilità.</p>
+<table>
+<thead>
+<tr>
+  <th>Funzione</th>
+  <th>Misura</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>accuracy_score(y_true, y_pred)</code></td>
+  <td>Frazione di classificazioni corrette.</td>
+</tr>
+<tr>
+  <td><code>f1_score(..., average=&quot;macro&quot;)</code></td>
+  <td>Media degli F1 delle classi, con uguale peso.</td>
+</tr>
+<tr>
+  <td><code>f1_score(..., average=&quot;weighted&quot;)</code></td>
+  <td>Media degli F1 pesata per supporto di ciascuna classe.</td>
+</tr>
+<tr>
+  <td><code>roc_auc_score(..., multi_class=&quot;ovr&quot;, average=&quot;macro&quot;)</code></td>
+  <td>Media delle AUC one-vs-rest delle classi.</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-text">Precision = TP / (TP + FP)
+Recall    = TP / (TP + FN)
+F1        = 2 * Precision * Recall / (Precision + Recall)
+</code></pre>
+<p><code>zero_division=0</code> gestisce metriche con denominatore nullo. <code>np.unique(y_true)</code> verifica che ogni classe compaia nello split prima di calcolare AUC; altrimenti rimane <code>NaN</code> e viene stampato un avviso. Nel caso binario, la funzione usa la probabilità della classe positiva (<code>y_proba[:, 1]</code>).</p>
+<p><strong>Return:</strong> dizionario con Model, Split, Accuracy, F1-Score (macro), F1-Weighted e AUC-ROC.</p>
+<h3>Valutazione dei modelli</h3>
+<p>Per ogni modello, <code>predict_loader()</code> ottiene predizioni di validation e, se presente, test. <code>calculate_metrics()</code> produce i risultati aggregati. <code>classification_report(..., output_dict=True)</code> produce precision, recall, F1 e support per ogni diagnosi.</p>
+<table>
+<thead>
+<tr>
+  <th>Oggetto</th>
+  <th>Contenuto</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>prediction_cache[(model, split)]</code></td>
+  <td>Label vere, predizioni e probabilità.</td>
+</tr>
+<tr>
+  <td><code>class_reports[(model, split)]</code></td>
+  <td>Metriche per classe.</td>
+</tr>
+<tr>
+  <td><code>results_df</code></td>
+  <td>Metriche aggregate, parametri e tempo di training.</td>
+</tr>
+</tbody>
+</table>
+<p><code>Series.map()</code> aggiunge costi e parametri alla tabella; <code>results_df.to_csv()</code> salva <code>project7_outputs/results.csv</code>. I report stampati alla fine della cella sono di validation; i report di test rimangono disponibili nel dizionario.</p>
+<p>AUC misura la discriminazione, non garantisce che le probabilità siano calibrate. Macro F1 evidenzia la performance sulle diagnosi minoritarie meglio dell'accuracy aggregata.</p>
+<hr />
+<p><a id="s8"></a></p>
+<h2>8. Compare all experiments</h2>
+<p><code>PRIMARY_SPLIT</code> vale <code>Test</code> se disponibile, altrimenti <code>Validation</code>.</p>
+<h3>Confusion matrices, per-class F1 e ROC</h3>
+<ul>
+<li><code>confusion_matrix(..., normalize=&quot;true&quot;)</code> costruisce una matrice normalizzata per riga (classe vera). <code>imshow()</code> mostra i valori con una scala tra 0 e 1. La diagonale rappresenta il recall di ogni classe; le celle fuori diagonale indicano le confusioni.</li>
+<li>Il DataFrame <code>per_class_f1</code> estrae <code>f1-score</code> da <code>class_reports</code> per ogni diagnosi e modello. <code>.plot.bar()</code> confronta le prestazioni per classe.</li>
+<li>Per ResNet18 e DeiT-Tiny, <code>(y_true == cls).astype(int)</code> crea un problema binario one-vs-rest. <code>roc_curve()</code> calcola FPR e TPR a diversi threshold; <code>auc(fpr, tpr)</code> integra la curva. Le classi senza positivi o negativi vengono saltate. La diagonale tratteggiata indica un riferimento casuale.</li>
+</ul>
+<p><strong>Lettura clinica:</strong> nella confusion matrix di ResNet18, riga <code>mel</code> e colonna <code>nv</code>, circa il 33% dei melanomi viene predetto come nevo. Non significa che il 33% dei nevi sia melanoma.</p>
+<h3>Tabelle e recupero dei risultati salvati</h3>
+<p><code>sort_values()</code> ordina <code>results_df</code>; <code>reset_index()</code> ricrea un indice pulito. Il filtro <code>results_df['Split'] == PRIMARY_SPLIT</code> seleziona i risultati principali.</p>
+<p>Una cella separata usa <code>StringIO</code> e <code>pd.read_csv()</code> per ricostruire i risultati unweighted già registrati, a quattro decimali, <strong>solo</strong> se <code>results_df</code> non esiste oppure è vuoto. Questo consente di rigenerare i grafici riepilogativi senza rete neurale o dataset, ma non ricostruisce probabilità, confusion matrix o checkpoint.</p>
+<h3>Grafici di confronto (v3)</h3>
+<ol>
+<li><strong>Score differences vs ResNet18:</strong> <code>scores.sub(reference, axis='columns')</code> calcola differenze in punti percentuali; un pannello separato mostra i punteggi assoluti su scala 0–100.</li>
+<li><strong>Zoomed score differences:</strong> <code>ax.scatter()</code> mostra ogni punteggio su un asse specifico per metrica; <code>MaxNLocator</code> e <code>PercentFormatter</code> regolano tick ed etichette. La linea tratteggiata è ResNet18. Non sono barre troncate.</li>
+<li><strong>Training cost vs macro F1:</strong> ogni punto usa tempo registrato sull'asse X e Macro F1 sull'asse Y, con numero di parametri come annotazione. Consente di confrontare costo e prestazioni, non misura direttamente latenza di inferenza o energia.</li>
+</ol>
+<h3>Risultati unweighted sul test salvato</h3>
+<table>
+<thead>
+<tr>
+  <th>Modello</th>
+  <th style="text-align:right">Accuracy</th>
+  <th style="text-align:right">Macro F1</th>
+  <th style="text-align:right">Weighted F1</th>
+  <th style="text-align:right">Macro AUC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>ResNet18</td>
+  <td style="text-align:right">80,76%</td>
+  <td style="text-align:right">62,00%</td>
+  <td style="text-align:right">80,43%</td>
+  <td style="text-align:right">95,59%</td>
+</tr>
+<tr>
+  <td>EfficientNet-B0</td>
+  <td style="text-align:right"><strong>82,38%</strong></td>
+  <td style="text-align:right">58,83%</td>
+  <td style="text-align:right"><strong>81,79%</strong></td>
+  <td style="text-align:right">95,77%</td>
+</tr>
+<tr>
+  <td>DeiT-Tiny</td>
+  <td style="text-align:right">81,77%</td>
+  <td style="text-align:right">60,35%</td>
+  <td style="text-align:right">80,64%</td>
+  <td style="text-align:right">95,16%</td>
+</tr>
+<tr>
+  <td>DeiT-Small</td>
+  <td style="text-align:right">82,31%</td>
+  <td style="text-align:right"><strong>68,35%</strong></td>
+  <td style="text-align:right">81,28%</td>
+  <td style="text-align:right"><strong>96,20%</strong></td>
+</tr>
+<tr>
+  <td>ViT-Base/16</td>
+  <td style="text-align:right">81,43%</td>
+  <td style="text-align:right">60,22%</td>
+  <td style="text-align:right">81,03%</td>
+  <td style="text-align:right">94,70%</td>
+</tr>
+</tbody>
+</table>
+<p><a id="s81"></a></p>
+<h3>8.1. Paired Ablation: Unweighted vs. Inverse-Frequency Weighted</h3>
+<p><strong>Scopo:</strong> confrontare i due regimi di loss sullo stesso test split e per la stessa architettura.</p>
+<p><code>pd.read_csv(StringIO(...))</code> importa <code>weighted_ablation_df</code>, ossia i risultati già ottenuti nel run weighted separato. Questa cella non addestra nuovi modelli.</p>
+<ul>
+<li><code>.loc[]</code>, <code>.set_index('Model')</code> e <code>model_order</code> allineano i cinque modelli e selezionano le righe Test.</li>
+<li>Due cicli costruiscono <code>paired_test_df</code> con una riga per coppia modello-metrica.</li>
+<li><code>adv_pp = (u_val - w_val) * 100</code> misura il vantaggio unweighted in punti percentuali.</li>
+<li><code>.sum()</code> conta le differenze strettamente positive: 18 su 20 nel run salvato. Le altre due sono i miglioramenti Macro F1 delle CNN sotto pesatura. Non è un test di significatività statistica.</li>
+<li><code>summary_wide</code> contiene i valori assoluti e le differenze.</li>
+</ul>
+<p><strong>Grafico 1:</strong> quattro pannelli con barre accoppiate per Accuracy, AUC, Weighted F1 e Macro F1. Le scale Y sono zoomate e diverse: leggere i valori annotati, non confrontare direttamente le altezze tra pannelli.</p>
+<p><strong>Grafico 2:</strong> <code>barh()</code> produce barre divergenti. Verde a destra dello zero indica vantaggio unweighted; rosso a sinistra, vantaggio weighted.</p>
+<h4><code>show_predictions(model, dataset, n=5, seed=RANDOM_STATE)</code></h4>
+<p><strong>Scopo:</strong> visualizzare immagini con diagnosi reale, predetta e confidence.</p>
+<ol>
+<li><code>model.eval()</code> e <code>np.random.default_rng(seed)</code> impostano inferenza e campionamento riproducibile.</li>
+<li><code>rng.choice()</code> estrae fino a cinque immagini distinte.</li>
+<li><code>img.unsqueeze(0)</code> aggiunge la dimensione batch (1 × 3 × 224 × 224).</li>
+<li><code>model(...)</code> produce logits, <code>torch.softmax(..., dim=1)[0]</code> produce le probabilità di quel campione.</li>
+<li><code>prob.argmax().item()</code> seleziona l'indice della diagnosi; <code>prob[pred].item()</code> ricava la confidence.</li>
+<li><code>undo_normalization()</code> e <code>permute()</code> preparano l'immagine; <code>set_title()</code> mostra ground truth, prediction e confidence in verde se corretta, rosso altrimenti.</li>
+</ol>
+<p><strong>Output:</strong> un pannello, nessun valore restituito. Il blocco finale esegue la funzione per ResNet18 e DeiT-Tiny se le variabili del runtime esistono, preferendo il test. Lo stesso seed e lo stesso dataset permettono di mostrare gli stessi campioni ai due modelli. Nei pannelli salvati entrambi classificano correttamente le cinque immagini: non sono un campione sufficiente per stimare l'accuratezza o gli errori clinici.</p>
+<hr />
+<p><a id="s9"></a></p>
+<h2>9. Discussion</h2>
+<p>Questa sezione contiene analisi Markdown, non nuove funzioni Python. Interpreta i risultati calcolati nelle sezioni precedenti.</p>
+<p><a id="s91"></a></p>
+<h3>9.1. Performance Across Metrics</h3>
+<p>DeiT-Small unweighted offre il miglior Macro F1 e AUC. EfficientNet-B0 guida accuracy e Weighted F1, ma riconosce solo 1 dei 20 dermatofibromi di test nel run descritto. La pesatura migliora Macro F1 di ResNet18 (+4,48 pp) ed EfficientNet-B0 (+6,26 pp), ma peggiora le altre 18 combinazioni modello-metrica. Una sola metrica non descrive tutti i compromessi.</p>
+<p><a id="s92"></a></p>
+<h3>9.2. Architectural Strengths and Weaknesses on HAM10000</h3>
+<p>Le CNN sfruttano convoluzioni e bias spaziale locale; i Transformer modellano direttamente relazioni tra patch distanti tramite self-attention. La dimensione delle reti e le differenze di pretraining influenzano il confronto: non è dimostrato che ogni Transformer sia superiore a ogni CNN.</p>
+<p><a id="s93"></a></p>
+<h3>9.3. Compute, Overfitting, Robustness, and Fair-Comparison Caveats</h3>
+<p>ViT-Base/16 ha circa 85,8 milioni di parametri e richiede circa 58 minuti nel run unweighted, contro circa 25 minuti di DeiT-Small. Il maggior costo non si traduce in migliori metriche. I migliori checkpoint sono anticipati rispetto all'ultima epoca. Il confronto usa un solo seed, un budget fisso, pretraining non identico e poche osservazioni per alcune classi. Non dimostra robustezza multi-centro.</p>
+<p><a id="s94"></a></p>
+<h3>9.4. Error Analysis, Clinical Trade-Offs, and Visual Failure Cases</h3>
+<p>La pesatura può aumentare la sensitivity al melanoma ma anche i falsi positivi, riducendo precision e specificity. Il notebook discute, per EfficientNet-B0, una precision melanoma che passa da circa 67% a circa 45%. Le figure di predizioni salvate sono esempi unweighted; gli esempi weighted di errori descritti nel testo appartengono al notebook companion, non a nuove funzioni di questa sezione.</p>
+<hr />
+<p><a id="s10"></a></p>
+<h2>10. Reflection questions for your report</h2>
+<p>Sono risposte interpretative e proposte, non codice eseguito.</p>
+<h3>10.1 — Model Performance Comparison</h3>
+<p>Riepiloga le diverse classifiche delle metriche e il risultato dell'ablazione. Macro F1 e AUC favoriscono DeiT-Small unweighted; accuracy favorisce EfficientNet-B0 unweighted.</p>
+<h3>10.2 — Architectural Strengths and Weaknesses</h3>
+<p>Confronta convoluzioni, bias locale, self-attention e patch. La dimensione del modello e l'ottimizzazione influenzano le conclusioni.</p>
+<h3>10.3 — Impact of Pre-training</h3>
+<p>I modelli riutilizzano pesi ImageNet e vengono adattati tramite full fine-tuning. Non esiste un run from scratch nel notebook: l'effetto preciso del pretraining non è stato isolato sperimentalmente.</p>
+<h3>10.4 — Data Augmentation</h3>
+<p>Flip e rotazioni sono applicati soltanto al training. Il notebook non confronta separatamente le singole trasformazioni né implementa MixUp o CutMix.</p>
+<h3>10.5 — Challenges in Medical Imaging</h3>
+<p>Class imbalance, somiglianza visiva tra diagnosi, overfitting, calibrazione, domain shift, costi di annotazione e privacy. Il test HAM10000 è interno al dataset anche se separato per lesione.</p>
+<h3>10.6 — Future Improvements</h3>
+<p>Il notebook propone threshold tuning, pesi meno aggressivi o focal loss, temperature scaling, explainability (Grad-CAM, attention rollout), valutazione multi-seed, validazione esterna, federated learning e monitoraggio di data/concept drift. Sono sviluppi futuri, non componenti già implementati. La federated learning da sola non garantisce la conformità alle norme sulla privacy.</p>
+<hr />
+<p><a id="s11"></a></p>
+<h2>11. Final deliverables</h2>
+<p>La checklist riepiloga notebook, tabelle, visualizzazioni, discussione e limiti. I principali file prodotti dal codice sono:</p>
+<table>
+<thead>
+<tr>
+  <th>File</th>
+  <th>Contenuto</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>/content/data/ham10000_split_manifest.csv</code></td>
+  <td>Assegnazione immagine/lesione/diagnosi/split.</td>
+</tr>
+<tr>
+  <td><code>project7_outputs/best_&lt;nome&gt;.pt</code></td>
+  <td>Pesi dei migliori checkpoint; creati durante il training.</td>
+</tr>
+<tr>
+  <td><code>project7_outputs/results.csv</code></td>
+  <td>Risultati aggregati validation/test del run corrente.</td>
+</tr>
+<tr>
+  <td><code>cnnvit_video.ipynb</code></td>
+  <td>Notebook con grafici salvati.</td>
+</tr>
+</tbody>
+</table>
+<p>Il notebook cita un companion <code>tvc_v2_final_executed.ipynb</code> contenente il run weighted completo. Questa guida si basa esclusivamente su <code>cnnvit_video.ipynb</code>: non verifica quel companion o la presenza effettiva dei checkpoint sul disco.</p>
+<h3>Note operative per rieseguire il notebook</h3>
+<ul>
+<li>Per consultare le figure esistenti, basta aprire il notebook senza eseguire celle.</li>
+<li>Le celle delle curve, confusion matrix, ROC e predizioni richiedono modelli addestrati o cache appropriate per essere rigenerate. Il fallback CSV rigenera solo i grafici aggregati.</li>
+<li>Per un nuovo run weighted occorre configurare <code>CLASS_WEIGHTING</code>, ricreare i modelli e gli ottimizzatori ed eseguire il training. I checkpoint hanno nomi basati sul modello e non sul regime della loss: eseguire in directory separate evita sovrascritture. La sezione 8.1 contiene risultati weighted storici; non si aggiorna automaticamente con un nuovo run weighted. Anche i titoli e il conteggio 18/20 si riferiscono ai risultati storici.</li>
+<li>Il seed condiviso non implica che ogni modello riceva esattamente la stessa sequenza di shuffle e augmentation: il generatore e gli stati casuali vengono utilizzati progressivamente. Il protocollo resta condiviso, ma non isola ogni possibile variabile.</li>
+</ul>
+<hr />
+<p><a id="functions"></a></p>
+<h2>Mappa rapida di tutte le funzioni definite</h2>
+<table>
+<thead>
+<tr>
+  <th>Sezione</th>
+  <th>Funzione / metodo</th>
+  <th>Responsabilità</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>3.1</td>
+  <td><code>undo_normalization(tensor)</code></td>
+  <td>Inverte la normalizzazione per i grafici.</td>
+</tr>
+<tr>
+  <td>3.3</td>
+  <td><code>show_samples(dataset, n, seed)</code></td>
+  <td>Mostra campioni e label.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>CNNModel.__init__(...)</code></td>
+  <td>Crea CNN e testa di classificazione.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>CNNModel.forward(x)</code></td>
+  <td>Calcola logits della CNN.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>TransformerModel.__init__(...)</code></td>
+  <td>Crea Transformer e testa.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>TransformerModel.forward(x)</code></td>
+  <td>Calcola logits del Transformer.</td>
+</tr>
+<tr>
+  <td>6.2</td>
+  <td><code>predict_loader(model, data_loader)</code></td>
+  <td>Inferenza, predizioni e probabilità.</td>
+</tr>
+<tr>
+  <td>6.2</td>
+  <td><code>train_model(...)</code></td>
+  <td>Training, validation, checkpoint e ripristino.</td>
+</tr>
+<tr>
+  <td>7.1</td>
+  <td><code>calculate_metrics(...)</code></td>
+  <td>Accuracy, F1 e AUC.</td>
+</tr>
+<tr>
+  <td>8.1</td>
+  <td><code>show_predictions(model, dataset, n, seed)</code></td>
+  <td>Mostra ground truth, predizione e confidence.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Da ricordare:</strong> <code>forward()</code> calcola i logits; <code>train_model()</code> aggiorna i pesi; <code>predict_loader()</code> esegue inferenza senza aggiornarli; <code>calculate_metrics()</code> misura la qualità delle predizioni. Le altre celle costruiscono i dati, orchestrano l'esperimento oppure visualizzano e interpretano i risultati.</p>
+</main></body></html>
